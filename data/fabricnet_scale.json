@@ -1,0 +1,8 @@
+{
+  "fabricnet_scale": 0.5846635088710738,
+  "junior_scale": 0.7,
+  "method": "matched median weave period of light fabrics (<=110 GSM) - approximation",
+  "junior_period_px": 44.22471667513423,
+  "fabricnet_period_px": 52.948920537848146,
+  "fabricnet_px_per_mm": 176.12883404094566
+}
