@@ -1,0 +1,124 @@
+"""Step 1: build data/metadata.csv from the raw folders.
+
+- parses <serial>-<gsm> folder names (swatch id = whole folder name; serials repeat across folders)
+- removes exact duplicate files (MD5) and near-identical frames (perceptual dHash) per swatch
+- assigns cross-validation folds BEFORE any training, two ways:
+      fold_folder : swatch-wise (one folder = one physical sample)
+      fold_gsm    : folders sharing a GSM value kept together (possible same fabric)
+  Folds are stratified by GSM band so heavy fabrics are spread across folds.
+
+Run:  python src/prepare_data.py
+"""
+import hashlib
+import warnings
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from PIL import Image
+from sklearn.model_selection import StratifiedGroupKFold
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import config as C
+
+warnings.filterwarnings("ignore", message="The least populated class")
+IMG_EXT = {".jpg", ".jpeg", ".png", ".bmp"}
+
+
+def md5(path):
+    return hashlib.md5(Path(path).read_bytes()).hexdigest()
+
+
+def dhash(path, size=8):
+    """64-bit difference hash: robust to tiny shifts/noise, sensitive to real content change."""
+    im = Image.open(path).convert("L").resize((size + 1, size), Image.LANCZOS)
+    a = np.asarray(im, dtype=np.int16)
+    bits = (a[:, 1:] > a[:, :-1]).flatten()
+    return int("".join("1" if b else "0" for b in bits), 2)
+
+
+def hamming(a, b):
+    return bin(a ^ b).count("1")
+
+
+def gsm_band(g):
+    return 0 if g <= 110 else (1 if g <= 200 else 2)
+
+
+def main():
+    rows = []
+    for folder in sorted(C.RAW_DIR.iterdir()):
+        if not folder.is_dir():
+            continue
+        try:
+            serial, gsm = folder.name.split("-")
+            gsm = int(gsm)
+        except ValueError:
+            print(f"skip folder with unexpected name: {folder.name}")
+            continue
+        for f in sorted(folder.iterdir()):
+            if f.suffix.lower() in IMG_EXT:
+                rows.append(dict(image=f.relative_to(C.ROOT).as_posix(), gsm=gsm,
+                                 swatch_id=folder.name, serial=serial))
+    df = pd.DataFrame(rows)
+    df["fabric_type"] = ""  # unknown for existing data; fill only for newly collected swatches
+    df["md5"] = [md5(C.ROOT / p) for p in df.image]
+    df["dhash"] = [dhash(C.ROOT / p) for p in df.image]
+
+    # ---- deduplication (within each swatch) ----
+    keep, reason = [], []
+    for sid, g in df.groupby("swatch_id", sort=False):
+        kept_hashes, kept_md5 = [], set()
+        for _, r in g.iterrows():
+            if r.md5 in kept_md5:
+                keep.append(False); reason.append("exact_duplicate"); continue
+            d = min((hamming(r.dhash, h) for h in kept_hashes), default=99)
+            if d <= C.DHASH_MAX_DIST:
+                keep.append(False); reason.append(f"near_duplicate(d={d})"); continue
+            kept_hashes.append(r.dhash); kept_md5.add(r.md5)
+            keep.append(True); reason.append("")
+    df["keep"], df["drop_reason"] = keep, reason
+
+    # ---- cross-swatch conflicts: the same view filed under two different swatches ----
+    # (found in the juniors' data: 3 frames of 4-102 are the same shot as a 3-100 frame,
+    #  one byte-identical). We cannot tell which label is right, so drop every frame
+    #  involved, on both sides.
+    hashes = df.dhash.tolist()
+    sids = df.swatch_id.tolist()
+    conflict = set()
+    for i in range(len(df)):
+        for j in range(i + 1, len(df)):
+            if sids[i] != sids[j] and hamming(hashes[i], hashes[j]) <= C.DHASH_MAX_DIST:
+                conflict.update([i, j])
+    for i in sorted(conflict):
+        df.loc[i, "keep"] = False
+        df.loc[i, "drop_reason"] = "cross_swatch_conflict"
+        print(f"cross-swatch conflict: {df.loc[i, 'image']} (gsm {df.loc[i, 'gsm']})")
+
+    # ---- folds, assigned once, before training ----
+    sw = df[df.keep].groupby("swatch_id").agg(gsm=("gsm", "first")).reset_index()
+    sw["band"] = sw.gsm.map(gsm_band)
+    for mode, groups in [("folder", sw.swatch_id), ("gsm", sw.gsm.astype(str))]:
+        sgkf = StratifiedGroupKFold(n_splits=C.N_FOLDS, shuffle=True, random_state=C.SEED)
+        fold = np.zeros(len(sw), dtype=int)
+        for k, (_, te) in enumerate(sgkf.split(sw, sw.band, groups)):
+            fold[te] = k
+        sw[f"fold_{mode}"] = fold
+    df = df.merge(sw[["swatch_id", "fold_folder", "fold_gsm"]], on="swatch_id", how="left")
+    df["group_gsm"] = df.gsm.astype(str)
+    df.drop(columns=["dhash"]).to_csv(C.META_CSV, index=False)
+
+    k = df[df.keep]
+    print(f"frames: {len(df)} total, {len(k)} kept, {len(df) - len(k)} dropped")
+    print(df[~df.keep].drop_reason.str.replace(r"\(.*", "", regex=True).value_counts().to_string())
+    print(f"swatches: {k.swatch_id.nunique()} | distinct GSM values: {k.gsm.nunique()} | "
+          f"GSM range {k.gsm.min()}-{k.gsm.max()}")
+    print(f"swatches with GSM 88-102: {(sw.gsm.between(88, 102)).sum()} of {len(sw)}")
+    for mode in ["folder", "gsm"]:
+        print(f"fold_{mode} swatches per fold:", sw[f"fold_{mode}"].value_counts().sort_index().tolist())
+    print(f"saved {C.META_CSV}")
+
+
+if __name__ == "__main__":
+    main()

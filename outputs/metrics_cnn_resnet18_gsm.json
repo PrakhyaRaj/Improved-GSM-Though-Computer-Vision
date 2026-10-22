@@ -1,0 +1,16 @@
+{
+  "MAE": 33.325432355471236,
+  "RMSE": 56.13002765145287,
+  "MRE_pct": 20.487928250710862,
+  "R2": 0.22792978142437958,
+  "within_10gsm_pct": 56.75675675675676,
+  "n": 37.0,
+  "args": {
+    "group": "gsm",
+    "backbone": "resnet18",
+    "freeze_upto": "layer2",
+    "epochs": 20,
+    "repeats": 2,
+    "no_pretrained": false
+  }
+}

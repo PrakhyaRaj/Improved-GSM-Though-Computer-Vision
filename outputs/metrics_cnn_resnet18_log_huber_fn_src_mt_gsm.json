@@ -1,0 +1,23 @@
+{
+  "MAE": 30.578094218605454,
+  "RMSE": 53.66383447701716,
+  "MRE_pct": 18.08707498793627,
+  "R2": 0.2942844435044808,
+  "within_10gsm_pct": 51.35135135135135,
+  "n": 37.0,
+  "args": {
+    "group": "gsm",
+    "split": "grouped",
+    "backbone": "resnet18",
+    "freeze_upto": "layer2",
+    "epochs": 20,
+    "repeats": 2,
+    "target": "log",
+    "loss": "huber",
+    "fabricnet": true,
+    "source_emb": true,
+    "multitask": true,
+    "aux_weight": 0.5,
+    "no_pretrained": false
+  }
+}

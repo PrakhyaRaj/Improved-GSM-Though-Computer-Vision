@@ -294,3 +294,24 @@ Re-runs the earlier recipe (weight-band "categories", per-band ResNet-18, sigmoi
 on our held-out folds, in two settings: told the correct weight band (needs the answer's range) and band NOT
 known (random pick, 20 draws, the realistic case). `--untrained` is a control showing how much the band alone
 gives away; `--split train` scores it on its own training photos, as it was originally checked.
+
+## Publish to a private GitHub repository
+
+Create a **private** repository on GitHub, then run these commands from this project folder. This
+checkout already has a remote named `gsm-improved`; confirm it points to your private repository
+with `git remote -v`.
+
+The local Python environment is named `gsm/` and is excluded by `.gitignore`. If it was staged
+before the ignore file was added, remove it from Git's index once (this keeps the local environment
+on your computer):
+
+```powershell
+git rm -r --cached -- gsm
+git add -A
+git status
+git commit -m "Add project ignore rules and documentation"
+git push -u gsm-improved main
+```
+
+Review `git status` before committing to confirm `gsm/` is not listed. If your Git remote has a
+different name, replace `gsm-improved` in the push command with the name shown by `git remote -v`.

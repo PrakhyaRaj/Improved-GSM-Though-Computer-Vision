@@ -1,0 +1,6 @@
+A,B,n,MAE_A,MAE_B,MAE_diff,CI95_low,CI95_high,A_better_on,B_better_on,wilcoxon_W,p_value
+cnn_resnet18_gsm,pred_rf_gsm,37,33.3254,41.5047,-8.1793,-17.6963,0.5942,23,14,227.0,0.0608
+cnn_resnet18_gsm,pred_mean_gsm,37,33.3254,50.9983,-17.6728,-27.6225,-5.8193,31,6,127.0,0.0004
+cnn_resnet18_log_huber_fn_src_mt_gsm,cnn_resnet18_log_huber_fn_src_gsm,37,30.5781,32.372,-1.7939,-4.7238,1.1192,19,18,308.0,0.5209
+cnn_resnet18_log_huber_fn_src_mt_gsm,cnn_resnet18_gsm,37,30.5781,33.3254,-2.7473,-6.7052,0.8071,18,19,341.0,0.8815
+cnn_resnet18_log_huber_fn_src_mt_gsm,pred_rf_gsm,37,30.5781,41.5047,-10.9267,-21.2718,-1.9262,20,17,222.0,0.0509
