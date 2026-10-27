@@ -6,6 +6,8 @@ script to run.
 
 Run:  streamlit run app.py
 """
+import base64
+import io
 import json
 import math
 import sys
@@ -15,7 +17,7 @@ import altair as alt
 import numpy as np
 import pandas as pd
 import streamlit as st
-from PIL import Image
+from PIL import Image, ImageDraw, ImageEnhance, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 import config as C
@@ -37,12 +39,22 @@ st.set_page_config(page_title="Fabric GSM Estimation", layout="wide", initial_si
 
 st.markdown(f"""
 <style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+:root {{--ink:#1f1a33; --ink2:#4a4560; --line:#e7e1f2; --body:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;
+        --head:'Plus Jakarta Sans','Inter','Segoe UI',system-ui,sans-serif;}}
 html {{font-size: 16px;}}
-.stMarkdown p, .stMarkdown li {{font-size: 1rem; line-height: 1.6;}}
-.hero h1 {{font-size: 1.9rem !important; font-weight: 800 !important;}}
-.stMarkdown h2, .stMarkdown h2 * {{font-size: 1.45rem !important; color: {DARK} !important; font-weight: 750 !important;}}
-.stMarkdown h3, .stMarkdown h3 * {{font-size: 1.15rem !important; color: {DARK} !important; font-weight: 700 !important;}}
-.block-container {{padding-top: 2.2rem; max-width: 1200px;}}
+html, body, .stApp, .stMarkdown, .stMarkdown p, .stMarkdown li, label, input, button, textarea, select,
+[data-testid="stSidebar"], [data-baseweb] {{font-family: var(--body);}}
+.stApp {{background: linear-gradient(180deg, #faf8fe 0%, #ffffff 340px);}}
+.stMarkdown p, .stMarkdown li {{font-size: .98rem; line-height: 1.65; color: var(--ink);}}
+.stMarkdown h2, .stMarkdown h2 * {{font-family: var(--head) !important; font-size: 1.38rem !important; color: {DARK} !important;
+        font-weight: 800 !important; letter-spacing: -.01em;}}
+.stMarkdown h2 {{margin-top: 1.9rem !important; padding-bottom: .45rem !important; border-bottom: 1px solid var(--line);}}
+.stMarkdown h3, .stMarkdown h3 * {{font-family: var(--head) !important; font-size: 1.08rem !important; color: {DARK} !important;
+        font-weight: 700 !important;}}
+.stMarkdown h3 {{margin-top: 1.2rem !important;}}
+[data-testid="stHeaderActionElements"], .stMarkdown h2 a, .stMarkdown h3 a {{display:none !important;}}
+.block-container {{padding-top: 2rem; padding-bottom: 3rem; max-width: 1180px;}}
 [data-testid="stToolbar"], [data-testid="stDeployButton"], #MainMenu {{visibility: hidden;}}
 [data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"],
 [data-testid="stExpandSidebarButton"] *, [data-testid="stSidebarCollapsedControl"] *, [data-testid="collapsedControl"] * {{
@@ -52,77 +64,128 @@ html {{font-size: 16px;}}
         box-shadow:0 4px 12px rgba(61,44,119,.3);}}
 [data-testid="stExpandSidebarButton"] *, [data-testid="stSidebarCollapsedControl"] button *, [data-testid="collapsedControl"] button * {{
         color:#fff !important;}}
-.hero {{background: radial-gradient(circle at 85% 20%, #8a6fd1 0%, {MID} 35%, {DARK} 100%); color:#fff;
-        border-radius: 18px; padding: 24px 30px; margin-bottom: 18px; box-shadow: 0 10px 30px rgba(61,44,119,.25);}}
-.hero h1 {{color:#fff; font-size: 1.9rem; margin: 0 0 8px 0; line-height: 1.15;}}
-.hero p {{color:#ece6fb; margin: 0; font-size: 1.02rem;}}
-.hero .org {{color:#cfc4ef; font-size: .88rem; margin-top: 10px;}}
-.card {{background:{PALE}; border:1px solid #ddd3ee; border-radius:16px; padding:14px 16px; height:100%;
-        border-top: 4px solid {MID};}}
-.card .k {{color:#5b4a8f; font-size:.75rem; text-transform:uppercase; letter-spacing:.05em; font-weight:600;}}
-.card .v {{color:{DARK}; font-size:1.7rem; font-weight:800; line-height:1.15; margin:4px 0;}}
-.card .s {{color:#4a4560; font-size:.88rem; line-height:1.45;}}
-.grade {{border-radius:14px; padding:16px 18px; color:#fff; height:100%;}}
-.grade .t {{font-size:.75rem; opacity:.9; text-transform:uppercase; letter-spacing:.05em;}}
-.grade .g {{font-size:1.35rem; font-weight:800; margin:6px 0 8px 0;}}
-.grade .d {{font-size:.9rem; line-height:1.5;}}
-.big-sentence {{font-size:1.18rem; line-height:1.5; color:#1f1a33; background:{PALE}; border-radius:18px;
-        padding:18px 22px; border-left:6px solid {MID};}}
+/* ---- hero */
+.hero {{position:relative; overflow:hidden; background: radial-gradient(circle at 88% 15%, #8f74d6 0%, {MID} 38%, {DARK} 100%);
+        color:#fff; border-radius: 20px; padding: 30px 34px; margin-bottom: 18px; box-shadow: 0 14px 34px rgba(61,44,119,.22);}}
+.hero:after {{content:''; position:absolute; right:-60px; top:-60px; width:260px; height:260px; border-radius:50%;
+        background: repeating-linear-gradient(45deg, rgba(255,255,255,.07) 0 6px, transparent 6px 14px);}}
+.hero .kick {{font-size:.72rem; letter-spacing:.16em; text-transform:uppercase; color:#d9cff7; font-weight:600; margin-bottom:8px;}}
+.hero h1 {{font-family: var(--head) !important; color:#fff !important; font-size: 2rem !important; font-weight: 800 !important;
+        margin: 0 0 8px 0; line-height: 1.15; letter-spacing:-.015em; padding:0 !important;}}
+.hero p {{color:#ece6fb !important; margin: 0; font-size: 1.02rem; max-width: 760px;}}
+.hero .org {{color:#cfc4ef; font-size: .84rem; margin-top: 12px;}}
+.hero .chips {{margin-top:16px; display:flex; gap:8px; flex-wrap:wrap;}}
+.hero .chips span {{background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.22); border-radius:999px;
+        padding:4px 12px; font-size:.8rem; color:#fff;}}
+/* ---- cards */
+.card {{background:#fff; border:1px solid var(--line); border-radius:14px; padding:15px 17px; height:100%;
+        box-shadow:0 1px 2px rgba(31,26,51,.04), 0 6px 18px rgba(61,44,119,.06); position:relative; overflow:hidden;}}
+.card:before {{content:''; position:absolute; left:0; top:0; bottom:0; width:4px; background:linear-gradient({MID},{DARK});}}
+.card .k {{color:#6a5ca0; font-size:.72rem; text-transform:uppercase; letter-spacing:.08em; font-weight:600;}}
+.card .v {{font-family: var(--head); color:{DARK}; font-size:1.65rem; font-weight:800; line-height:1.15; margin:5px 0 4px 0;
+        font-variant-numeric: tabular-nums;}}
+.card .s {{color:var(--ink2); font-size:.85rem; line-height:1.45;}}
+.grade {{border-radius:14px; padding:17px 19px; color:#fff; height:100%; box-shadow:0 8px 20px rgba(31,26,51,.12);}}
+.grade .t {{font-size:.72rem; opacity:.92; text-transform:uppercase; letter-spacing:.08em; font-weight:600;}}
+.grade .g {{font-family: var(--head); font-size:1.32rem; font-weight:800; margin:6px 0 8px 0;}}
+.grade .d {{font-size:.88rem; line-height:1.55;}}
+.big-sentence {{font-size:1.14rem; line-height:1.6; color:var(--ink); background:#fff; border-radius:16px;
+        padding:18px 22px; border:1px solid var(--line); border-left:6px solid {MID}; box-shadow:0 6px 18px rgba(61,44,119,.06);}}
 .big-sentence b {{color:{DARK};}}
-.note {{background:#fbf8ff; border-left:5px solid {MID}; padding:12px 16px; border-radius:8px; font-size:.93rem; line-height:1.55;}}
-.warn {{background:#fff7ec; border-left:5px solid {AMBER}; padding:12px 16px; border-radius:8px; font-size:.93rem; line-height:1.55;}}
-.result {{background:#fff; border:3px solid {MID}; border-radius:20px; padding:24px 28px;}}
-.result .big {{font-size:2.7rem; font-weight:800; color:{DARK}; line-height:1;}}
-.dots {{display:flex; flex-wrap:wrap; gap:9px; margin:8px 0 6px 0;}}
-.dot {{width:22px; height:22px; border-radius:50%;}}
-.legend span {{display:inline-flex; align-items:center; margin-right:20px; font-size:.88rem;}}
-.legend i {{width:12px; height:12px; border-radius:50%; display:inline-block; margin-right:7px;}}
-.step {{background:#fff; border:2px solid #ddd3ee; border-radius:16px; padding:16px 18px; height:100%;}}
-.step .n {{display:inline-block; background:{MID}; color:#fff; border-radius:50%; width:28px; height:28px;
-          text-align:center; line-height:28px; font-size:.85rem; font-weight:700; margin-bottom:8px;}}
-.step .h {{font-weight:700; color:{DARK}; font-size:1rem; margin-bottom:4px;}}
-.step .old {{color:#8a3b3b; font-size:.88rem;}}
-.step .new {{color:#22613f; font-size:.88rem; margin-top:4px;}}
+.note {{background:#f8f5fd; border:1px solid #ebe4f7; border-left:4px solid {MID}; padding:12px 16px; border-radius:10px;
+        font-size:.92rem; line-height:1.6; color:var(--ink);}}
+.warn {{background:#fff8ee; border:1px solid #f6e3c6; border-left:4px solid {AMBER}; padding:12px 16px; border-radius:10px;
+        font-size:.92rem; line-height:1.6; color:var(--ink);}}
+.result {{background:#fff; border:1px solid var(--line); border-top:5px solid {MID}; border-radius:18px; padding:22px 26px;
+        box-shadow:0 10px 26px rgba(61,44,119,.10);}}
+.result .big {{font-family: var(--head); font-size:2.8rem; font-weight:800; color:{DARK}; line-height:1;}}
+.result .big small {{font-size:1rem; color:var(--ink2); font-weight:600; margin-left:6px;}}
+.dots {{display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 8px 0;}}
+.dot {{width:20px; height:20px; border-radius:50%; box-shadow: inset 0 -2px 0 rgba(0,0,0,.12);}}
+.legend span {{display:inline-flex; align-items:center; margin-right:20px; font-size:.85rem; color:var(--ink2);}}
+.legend i {{width:11px; height:11px; border-radius:50%; display:inline-block; margin-right:7px;}}
+.step {{background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px 18px; height:100%;
+        box-shadow:0 4px 14px rgba(61,44,119,.05);}}
+.step .n {{display:inline-block; background:linear-gradient(135deg,{MID},{DARK}); color:#fff; border-radius:8px; width:26px; height:26px;
+          text-align:center; line-height:26px; font-size:.8rem; font-weight:700; margin-bottom:8px;}}
+.step .h {{font-family: var(--head); font-weight:700; color:{DARK}; font-size:1rem; margin-bottom:6px;}}
+.step .old {{color:#8a3b3b; font-size:.85rem; line-height:1.5;}}
+.step .new {{color:#22613f; font-size:.85rem; margin-top:5px; line-height:1.5;}}
 .flow {{display:flex; align-items:stretch; gap:0; flex-wrap:wrap; margin: 6px 0 14px 0;}}
-.flow .box {{flex:1; min-width:150px; background:{PALE}; border:2px solid {MID}; border-radius:14px; padding:12px 14px;}}
-.flow .box b {{color:{DARK}; display:block; margin-bottom:4px;}}
-.flow .arr {{align-self:center; color:{MID}; font-size:2rem; padding:0 6px;}}
-table.nice {{border-collapse:collapse; width:100%; font-size:.9rem;}}
-table.nice th {{background:{DARK}; color:#fff; padding:9px 11px; font-weight:600; text-align:left;}}
-table.nice td {{padding:8px 11px; border-bottom:1px solid #e6e0f2;}}
-table.nice tr:nth-child(even) td {{background:#faf8fd;}}
-table.nice tr.hl td {{background:#e9e2f7; font-weight:700;}}
-.foot {{color:#777; font-size:.82rem; border-top:1px solid #e5def2; margin-top:32px; padding-top:14px;}}
-[data-testid="stCaptionContainer"] p {{font-size:.85rem !important;}}
+.flow .box {{flex:1; min-width:140px; background:#fff; border:1px solid var(--line); border-top:3px solid {MID};
+        border-radius:12px; padding:12px 14px; font-size:.86rem; color:var(--ink2); box-shadow:0 4px 12px rgba(61,44,119,.05);}}
+.flow .box b {{font-family: var(--head); color:{DARK}; display:block; margin-bottom:4px; font-size:.95rem;}}
+.flow .arr {{align-self:center; color:{MID}; font-size:1.5rem; padding:0 6px;}}
+table.nice {{border-collapse:separate; border-spacing:0; width:100%; font-size:.88rem; border:1px solid var(--line);
+        border-radius:12px; overflow:hidden; box-shadow:0 4px 14px rgba(61,44,119,.05);}}
+table.nice th {{background:{DARK}; color:#fff; padding:10px 12px; font-weight:600; text-align:left; font-size:.8rem;
+        letter-spacing:.02em;}}
+table.nice td {{padding:9px 12px; border-bottom:1px solid #f0ebf8; font-variant-numeric: tabular-nums; color:var(--ink);}}
+table.nice tr:last-child td {{border-bottom:none;}}
+table.nice tr:nth-child(even) td {{background:#fbfafe;}}
+table.nice tr.hl td {{background:#ece5fa; font-weight:700;}}
+.foot {{color:#8a849c; font-size:.8rem; border-top:1px solid var(--line); margin-top:40px; padding-top:14px;
+        display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;}}
+[data-testid="stCaptionContainer"] p {{font-size:.82rem !important; color:#7a7490 !important;}}
+/* ---- photo cards */
+.photos {{display:grid; gap:14px; margin:8px 0 6px 0;}}
+.ph {{background:#fff; border:1px solid var(--line); border-radius:14px; overflow:hidden; box-shadow:0 6px 16px rgba(61,44,119,.08);}}
+.ph .im {{position:relative;}}
+.ph img {{width:100%; display:block; aspect-ratio: 4 / 3; object-fit:cover;}}
+.ph .tag {{position:absolute; left:10px; top:10px; background:rgba(31,26,51,.78); color:#fff; font-size:.72rem; font-weight:600;
+        letter-spacing:.05em; text-transform:uppercase; padding:4px 9px; border-radius:999px;}}
+.ph .cap {{padding:10px 13px 12px 13px;}}
+.ph .cap b {{font-family: var(--head); color:{DARK}; font-size:.98rem; display:block;}}
+.ph .cap span {{color:var(--ink2); font-size:.82rem; line-height:1.45; display:block; margin-top:3px;}}
+.split {{background:#fff; border:1px solid var(--line); border-radius:16px; padding:14px 16px; height:100%;
+        box-shadow:0 6px 16px rgba(61,44,119,.06);}}
+.split .ttl {{font-family: var(--head); font-weight:700; color:{DARK}; font-size:1rem; margin-bottom:2px;}}
+.split .sub {{font-size:.84rem; color:var(--ink2); margin-bottom:10px;}}
+.pair {{display:grid; grid-template-columns:1fr 1fr; gap:10px;}}
+.pair .im {{position:relative;}}
+.pair img {{width:100%; border-radius:10px; display:block; aspect-ratio: 4 / 3; object-fit:cover;}}
+.pair .lab {{position:absolute; left:8px; bottom:8px; color:#fff; font-size:.72rem; font-weight:700; padding:3px 8px;
+        border-radius:6px; letter-spacing:.04em;}}
 /* ---- page header */
-.phead {{display:flex; align-items:center; gap:16px; padding:18px 22px; margin:0 0 18px 0; border-radius:16px;
-        background:linear-gradient(100deg, {PALE} 0%, #ffffff 85%); border:1px solid #e3daf3;}}
-.phead .ic {{flex:0 0 52px; height:52px; border-radius:14px; background:linear-gradient(135deg,{MID},{DARK});
-        color:#fff; display:flex; align-items:center; justify-content:center; font-size:1.5rem;
-        box-shadow:0 6px 16px rgba(61,44,119,.25);}}
-.phead .ey {{font-size:.72rem; letter-spacing:.12em; text-transform:uppercase; color:{MID}; font-weight:700;}}
-.phead .ti {{font-size:1.65rem; font-weight:800; color:{DARK}; line-height:1.2; margin:2px 0;}}
-.phead .de {{font-size:.95rem; color:#555069;}}
+.phead {{display:flex; align-items:center; gap:18px; padding:20px 24px; margin:0 0 20px 0; border-radius:18px;
+        background:#fff; border:1px solid var(--line); box-shadow:0 8px 22px rgba(61,44,119,.07); position:relative; overflow:hidden;}}
+.phead:after {{content:''; position:absolute; right:0; top:0; bottom:0; width:38%;
+        background:linear-gradient(90deg, rgba(255,255,255,0), #f1ecfb);}}
+.phead .ic {{flex:0 0 50px; height:50px; border-radius:14px; background:linear-gradient(135deg,{MID},{DARK});
+        color:#fff; display:flex; align-items:center; justify-content:center; font-size:1.4rem;
+        box-shadow:0 6px 16px rgba(61,44,119,.25); z-index:1;}}
+.phead > div:last-child {{z-index:1;}}
+.phead .ey {{font-size:.7rem; letter-spacing:.14em; text-transform:uppercase; color:{MID}; font-weight:700;}}
+.phead .ti {{font-family: var(--head); font-size:1.6rem; font-weight:800; color:{DARK}; line-height:1.2; margin:3px 0;
+        letter-spacing:-.01em;}}
+.phead .de {{font-size:.93rem; color:#555069;}}
+/* ---- widgets */
+div[data-baseweb="select"] > div {{border-radius:10px !important;}}
+[data-testid="stImageCaption"], [data-testid="caption"] {{font-size:.8rem !important; color:#6f6888 !important;}}
+.stRadio [role="radiogroup"] label p {{font-size:.92rem;}}
 /* ---- sidebar */
 [data-testid="stSidebar"] {{background:linear-gradient(180deg, {DARK} 0%, #2a1f55 100%);}}
 [data-testid="stSidebar"] * {{color:#ece6fb;}}
-[data-testid="stSidebar"] .sb-title {{font-size:1.15rem; font-weight:800; color:#fff; line-height:1.3;}}
-[data-testid="stSidebar"] .sb-org {{font-size:.78rem; color:#bfb2e6; margin:4px 0 14px 0;}}
-[data-testid="stSidebar"] .sb-h {{font-size:.7rem; letter-spacing:.14em; text-transform:uppercase; color:#a99bd8;
-        font-weight:700; margin:16px 0 6px 0;}}
+[data-testid="stSidebar"] .sb-logo {{width:42px; height:42px; border-radius:12px; background:linear-gradient(135deg,#8f74d6,{MID});
+        display:flex; align-items:center; justify-content:center; font-size:1.25rem; margin-bottom:10px;
+        box-shadow:0 6px 16px rgba(0,0,0,.25);}}
+[data-testid="stSidebar"] .sb-title {{font-family: var(--head); font-size:1.12rem; font-weight:800; color:#fff; line-height:1.3;}}
+[data-testid="stSidebar"] .sb-org {{font-size:.76rem; color:#bfb2e6; margin:4px 0 14px 0; line-height:1.45;}}
+[data-testid="stSidebar"] .sb-h {{font-size:.68rem; letter-spacing:.14em; text-transform:uppercase; color:#a99bd8;
+        font-weight:700; margin:18px 0 6px 0;}}
 [data-testid="stSidebar"] [role="radiogroup"] {{gap:2px;}}
 [data-testid="stSidebar"] [role="radiogroup"] label {{width:100%; box-sizing:border-box; border-left:3px solid transparent; padding:9px 12px; border-radius:10px; margin:0;
         cursor:pointer; transition:background .15s;}}
 [data-testid="stSidebar"] [role="radiogroup"] label > div:first-child:not(:has([data-testid="stMarkdownContainer"])),
 [data-testid="stSidebar"] [role="radiogroup"] label > div > div:first-child:not([data-testid]) {{display:none !important;}}
-[data-testid="stSidebar"] [role="radiogroup"] label p {{font-size:.95rem; font-weight:500;}}
+[data-testid="stSidebar"] [role="radiogroup"] label p {{font-size:.93rem; font-weight:500;}}
 [data-testid="stSidebar"] [role="radiogroup"] label:hover {{background:rgba(255,255,255,.08);}}
 [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {{background:#fff; border-left-color:#b9acdf; box-shadow:0 4px 12px rgba(0,0,0,.18);}}
 [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) p {{color:{DARK} !important; font-weight:700;}}
-[data-testid="stSidebar"] .kv {{display:flex; justify-content:space-between; align-items:baseline; padding:7px 0;
-        border-bottom:1px solid rgba(255,255,255,.1); font-size:.85rem;}}
-[data-testid="stSidebar"] .kv b {{color:#fff; font-size:1rem;}}
-[data-testid="stSidebar"] .sb-note {{font-size:.78rem; color:#bfb2e6; line-height:1.5; margin-top:10px;}}
+[data-testid="stSidebar"] .kv {{display:flex; justify-content:space-between; align-items:baseline; padding:8px 0;
+        border-bottom:1px solid rgba(255,255,255,.1); font-size:.83rem;}}
+[data-testid="stSidebar"] .kv b {{font-family: var(--head); color:#fff; font-size:1rem; font-variant-numeric: tabular-nums;}}
+[data-testid="stSidebar"] .sb-note {{font-size:.76rem; color:#bfb2e6; line-height:1.5; margin-top:12px;}}
 </style>
 """, unsafe_allow_html=True)
 
@@ -135,9 +198,57 @@ def full(fn, *a, **k):
         return fn(*a, use_container_width=True, **k)
 
 
+FONT = "Inter, Segoe UI, sans-serif"
+
+
 def chart(c, height):
-    full(st.altair_chart, c.properties(height=height).configure_axis(labelFontSize=12, titleFontSize=13, titleFontWeight=600)
-         .configure_legend(labelFontSize=12, titleFontSize=12).configure_view(strokeWidth=0))
+    full(st.altair_chart, c.properties(height=height)
+         .configure(font=FONT)
+         .configure_axis(labelFontSize=12, titleFontSize=12.5, titleFontWeight=600, labelColor="#4a4560",
+                         titleColor="#2a2340", gridColor="#eee9f6", domainColor="#d8d0ea", tickColor="#d8d0ea",
+                         titlePadding=10, labelPadding=6)
+         .configure_legend(labelFontSize=12, titleFontSize=12, labelColor="#4a4560", symbolSize=110)
+         .configure_title(font=FONT, fontSize=14, color=DARK, anchor="start")
+         .configure_view(strokeWidth=0))
+
+
+def pil_b64(im, q=86):
+    buf = io.BytesIO()
+    im.convert("RGB").save(buf, format="JPEG", quality=q)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+@st.cache_data(show_spinner=False)
+def photo_b64(path, w=480, h=360):
+    try:
+        return pil_b64(ImageOps.fit(Image.open(path).convert("RGB"), (w, h)))
+    except Exception:
+        return None
+
+
+def photo_cards(items, cols=3):
+    """items = [(path_or_PIL, title, sub, tag)]"""
+    html = []
+    for src, title, sub, tag in items:
+        b = pil_b64(src) if isinstance(src, Image.Image) else photo_b64(str(src))
+        if not b:
+            continue
+        badge = f"<div class='tag'>{tag}</div>" if tag else ""
+        html.append(f"<div class='ph'><div class='im'><img src='data:image/jpeg;base64,{b}'/>{badge}</div>"
+                    f"<div class='cap'><b>{title}</b><span>{sub}</span></div></div>")
+    if html:
+        st.markdown(f"<div class='photos' style='grid-template-columns:repeat({cols},1fr)'>{''.join(html)}</div>",
+                    unsafe_allow_html=True)
+
+
+def pair_card(col, title, sub, a, la, ca, b, lb, cb):
+    ia, ib = photo_b64(str(a)), photo_b64(str(b))
+    if not (ia and ib):
+        return
+    col.markdown(f"<div class='split'><div class='ttl'>{title}</div><div class='sub'>{sub}</div><div class='pair'>"
+                 f"<div class='im'><img src='data:image/jpeg;base64,{ia}'/><div class='lab' style='background:{ca}'>{la}</div></div>"
+                 f"<div class='im'><img src='data:image/jpeg;base64,{ib}'/><div class='lab' style='background:{cb}'>{lb}</div></div>"
+                 f"</div></div>", unsafe_allow_html=True)
 
 
 def card(col, label, value, sub=""):
@@ -276,6 +387,44 @@ FIN = pd.read_csv(OUT / f"oof_cnn_{FINAL}_gsm.csv") if FINAL else None
 meta = pd.read_csv(C.META_CSV) if C.META_CSV.exists() else None
 if meta is not None:
     meta = meta[meta.keep]
+_fnp = C.ROOT / "data" / "fabricnet_meta.csv"
+FNM = pd.read_csv(_fnp) if _fnp.exists() else None
+
+
+def img_path(rel):
+    return C.ROOT / rel
+
+
+def first_photo(sid, k=0):
+    ims = meta[meta.swatch_id == sid].image.tolist()
+    return img_path(ims[min(k, len(ims) - 1)]) if ims else None
+
+
+@st.cache_data(show_spinner=False)
+def most_similar_pair(groups):
+    """(swatch, i, j) whose two photos look most alike: shows why a random split leaks."""
+    best, best_d = None, 1e9
+    for sid, paths in groups:
+        ar = [np.asarray(Image.open(img_path(q)).convert("L").resize((64, 48)), float) for q in paths[:6]]
+        for i in range(len(ar)):
+            for j in range(i + 1, len(ar)):
+                d = np.abs(ar[i] - ar[j]).mean()
+                if d < best_d:
+                    best, best_d = (sid, i, j), d
+    return best
+
+
+def typical_examples():
+    """One fabric per weight band: the one with the median held-out error (a typical case, not the best)."""
+    out = []
+    for lo, hi, name, rng_txt, eg in BANDS:
+        g = FIN[(FIN.gsm > lo) & (FIN.gsm <= hi)].copy()
+        if not len(g):
+            continue
+        g["e"] = (g.pred - g.gsm).abs()
+        r = g.sort_values("e").iloc[len(g) // 2]
+        out.append((name, r, eg))
+    return out
 
 PAGES = [
     ("Overview", "◎", "Summary", "What the system does, how accurate it is in plain terms, and how it compares with the earlier approach"),
@@ -296,7 +445,7 @@ def page_head(i):
 
 
 with st.sidebar:
-    st.markdown(f"<div class='sb-title'>Fabric GSM Estimation</div><div class='sb-org'>{ORG}</div>"
+    st.markdown(f"<div class='sb-logo'>◎</div><div class='sb-title'>Fabric GSM Estimation</div><div class='sb-org'>{ORG}</div>"
                 "<div class='sb-h'>Navigate</div>", unsafe_allow_html=True)
     page = st.radio("Navigate", NAMES, label_visibility="collapsed")
     if FIN is not None:
@@ -314,7 +463,11 @@ with st.sidebar:
 
 # ================================================================== OVERVIEW
 if page == NAMES[0]:
-    st.markdown(f'<div class="hero"><h1>{TITLE}</h1><p>{SUBTITLE}</p><div class="org">{ORG}</div></div>', unsafe_allow_html=True)
+    chips = "".join(f"<span>{c}</span>" for c in ["USB microscope", "ResNet-18", "Grouped 5-fold testing",
+                                                  "Confidence ranges", "Grad-CAM"])
+    st.markdown(f'<div class="hero"><div class="kick">Computer vision · Textile testing</div><h1>{TITLE}</h1>'
+                f'<p>{SUBTITLE}</p><div class="chips">{chips}</div><div class="org">{ORG}</div></div>',
+                unsafe_allow_html=True)
     if FIN is None:
         todo("python src/train_cv.py")
     else:
@@ -326,6 +479,18 @@ if page == NAMES[0]:
             f"microscope photo with a typical error of <b>about ±{m['MAE']:.0f} GSM ({m['MRE_pct']:.0f}%)</b>. "
             f"It needs <b>only the photo</b>: no fabric type, no weight category, no cutting.</div>",
             unsafe_allow_html=True)
+
+        if meta is not None:
+            st.markdown("## What the system sees")
+            items = []
+            for name, r, eg in typical_examples():
+                ph = first_photo(r.swatch_id)
+                if ph is not None:
+                    items.append((ph, f"Weighed {r.gsm:.0f} GSM · estimated {r.pred:.0f}",
+                                  f"Typical {name.lower()} fabric ({eg}), estimated while unseen: off by "
+                                  f"{r.pred - r.gsm:+.0f} GSM.", f"{name} fabric"))
+            photo_cards(items)
+            st.caption("For each weight band, the fabric with the median error is shown: a typical case, not the best one.")
 
         st.markdown("## How accurate is it, in plain terms?")
         cols = st.columns(3, gap="medium")
@@ -498,9 +663,9 @@ if page == NAMES[1]:
             sw = FIN.copy()
             sw["band"] = sw.gsm.map(band_name)
             hi = float(max(sw.gsm.max(), sw.pred.max()) + 15)
-            line = alt.Chart(pd.DataFrame({"x": [0, hi], "y": [0, hi]})).mark_line(color="#999", strokeDash=[5, 4]).encode(x="x", y="y")
+            line = alt.Chart(pd.DataFrame({"x": [0, hi], "y": [0, hi]})).mark_line(color="#999", strokeDash=[5, 4], clip=True).encode(x="x", y="y")
             band = alt.Chart(pd.DataFrame({"x": [0, hi], "lo": [-10, hi - 10], "hi": [10, hi + 10]})).mark_area(
-                opacity=.15, color=MID).encode(x="x", y="lo", y2="hi")
+                opacity=.15, color=MID, clip=True).encode(x="x", y="lo", y2="hi")
             pts = alt.Chart(sw).mark_circle(size=120).encode(
                 x=alt.X("gsm:Q", title="Weighed GSM", scale=alt.Scale(domain=[60, hi])),
                 y=alt.Y("pred:Q", title="Estimated GSM (unseen)", scale=alt.Scale(domain=[60, hi])),
@@ -509,6 +674,48 @@ if page == NAMES[1]:
                 tooltip=["swatch_id", "gsm", alt.Tooltip("pred:Q", format=".1f")])
             chart(band + line + pts, 360)
             st.caption("Shaded band = within ±10 GSM; dashed line = perfect estimate.")
+        steps_ = [("cnn_resnet18", "Baseline ResNet-18"), ("cnn_resnet18_log_huber", "+ log target, Huber loss"),
+                  ("cnn_resnet18_log_huber_fn_src", "+ public data, microscope embedding"),
+                  ("cnn_resnet18_log_huber_fn_src_mt", "+ thread-density learning")]
+        have = [(t, n) for t, n in steps_ if t in set(EX.tag)]
+        if len(have) >= 2:
+            st.markdown("### How each change moved the error")
+            sd = pd.DataFrame([{"step": f"{[x for x, _ in steps_].index(t) + 1}. {n}",
+                                "MAE": float(EX.set_index("tag").loc[t, "MAE (GSM)"]),
+                                "final": t == f"cnn_{FINAL}"} for t, n in have])
+            base = alt.Chart(sd).encode(y=alt.Y("step:N", sort=None, title=None, axis=alt.Axis(labelLimit=360)))
+            br = base.mark_bar(cornerRadiusEnd=5, size=24).encode(
+                x=alt.X("MAE:Q", title="Typical error on unseen fabric (GSM)",
+                        scale=alt.Scale(domain=[0, float(sd.MAE.max()) * 1.15], nice=False), axis=alt.Axis(tickCount=6)),
+                color=alt.condition("datum.final", alt.value(DARK), alt.value(LIGHT)),
+                tooltip=["step", alt.Tooltip("MAE:Q", format=".1f")])
+            tx = base.mark_text(align="left", dx=6, fontSize=12.5, fontWeight=600, color="#1f1a33").encode(
+                x="MAE:Q", text=alt.Text("MAE:Q", format=".1f"))
+            chart(br + tx, 46 * len(sd) + 30)
+            st.caption("Each step adds one change to the one above. The steps together lower the error; "
+                       "single steps are too small to prove with 37 fabrics (see Reliability).")
+
+        st.markdown("### Every unseen fabric: weighed vs estimated")
+        dd = FIN.sort_values(["gsm", "pred"]).reset_index(drop=True).copy()
+        dd["n"] = dd.index + 1
+        dd["err"] = (dd.pred - dd.gsm).abs()
+        dd["quality"] = np.where(dd.err <= 10, "within 10 GSM", np.where(dd.err <= 25, "10–25 GSM off", "over 25 GSM off"))
+        qd = ["within 10 GSM", "10–25 GSM off", "over 25 GSM off"]
+        xs = alt.X("n:O", title="Unseen fabrics, sorted by weighed GSM", axis=alt.Axis(labels=False, ticks=False))
+        rule = alt.Chart(dd).mark_rule(strokeWidth=3, opacity=.75).encode(
+            x=xs, y=alt.Y("gsm:Q", title="GSM (g/m²)"), y2="pred:Q",
+            color=alt.Color("quality:N", scale=alt.Scale(domain=qd, range=[GREEN, AMBER, RED]), title=None,
+                            legend=alt.Legend(orient="top")))
+        wt = alt.Chart(dd).mark_point(shape="diamond", size=70, filled=True, color="#8a849c").encode(
+            x=xs, y="gsm:Q", tooltip=["swatch_id", alt.Tooltip("gsm:Q", title="weighed"),
+                                       alt.Tooltip("pred:Q", title="estimated", format=".1f")])
+        es = alt.Chart(dd).mark_circle(size=70, color=DARK).encode(
+            x=xs, y="pred:Q", tooltip=["swatch_id", alt.Tooltip("gsm:Q", title="weighed"),
+                                        alt.Tooltip("pred:Q", title="estimated", format=".1f")])
+        chart(rule + wt + es, 340)
+        st.caption("Grey diamond = weighed GSM · purple dot = estimate made while the fabric was unseen · "
+                   "line colour = size of the error.")
+
         st.markdown("<div class='note'><b>Reading the numbers.</b> Typical error (MAE): how far off the estimate is, "
                     "on average, in GSM. Relative error (MRE): the same as a percentage. R²: how much of the "
                     "difference between fabrics the model explains (1 = all of it, 0 = none).</div>",
@@ -522,6 +729,19 @@ if page == NAMES[2]:
                 "training and test, near-identical photos of the same fabric end up on both sides: the model is "
                 "tested on fabric it has effectively already seen. Splitting **by fabric** keeps every photo of a "
                 "fabric on one side. Same models, same data; only the way of testing differs.")
+    if meta is not None:
+        sw_ = meta.groupby("swatch_id").image.apply(list)
+        best = most_similar_pair(tuple((s, tuple(l)) for s, l in sw_.items() if len(l) >= 2))
+        if best:
+            s1, i1, i2 = best
+            gs = meta.groupby("swatch_id").gsm.first()
+            s2 = (gs - (gs.max() if gs[s1] < gs.median() else gs.min())).abs().idxmin()
+            c1, c2 = st.columns(2, gap="medium")
+            pair_card(c1, "Random photo split", f"Two photos of the SAME fabric ({gs[s1]:.0f} GSM) land on both sides",
+                      img_path(sw_[s1][i1]), "TRAIN", AMBER, img_path(sw_[s1][i2]), "TEST", AMBER)
+            pair_card(c2, "Split by fabric (honest)", "The test fabric was never seen in training",
+                      img_path(sw_[s1][i1]), "TRAIN", DARK, first_photo(s2), "TEST", DARK)
+            st.write("")
     lk = csv("leakage_study.csv")
     if lk is None:
         todo("python src/baselines.py --split random ; python src/train_cv.py --split random ; python src/leakage_report.py")
@@ -619,6 +839,19 @@ if page == NAMES[3]:
         st.markdown("A model trained without the public images is tested on them: another lab, another USB "
                     "microscope, lit from behind. Images are first rescaled to the same pixels per millimetre using "
                     "the thread spacing measured with a Fourier transform.")
+        if meta is not None and FNM is not None and len(FNM):
+            fn_ok = FNM[FNM.image.map(lambda r: img_path(r).exists())]
+            if len(fn_ok):
+                tgt = float(fn_ok.gsm.median())
+                cs = meta.groupby("swatch_id").gsm.first()
+                sid = (cs - tgt).abs().idxmin()
+                fr = fn_ok.iloc[(fn_ok.gsm - tgt).abs().argsort().iloc[0]]
+                photo_cards([(first_photo(sid), f"Our microscope · {cs[sid]:.0f} GSM", "CoE USB microscope, lit from the front",
+                              "Training + testing"),
+                             (img_path(fr.image), f"Public dataset · {fr.gsm:.0f} GSM",
+                              f"FabricNET, another lab and microscope ({fr.weave if isinstance(fr.weave, str) else 'woven'})",
+                              "Different microscope")], cols=2)
+                st.write("")
         files = sorted(OUT.glob("external_fabricnet_*.csv"))
         if not files:
             todo("python src/external_test.py")
@@ -630,7 +863,7 @@ if page == NAMES[3]:
             card(c[1], "Relative error", f"{mx['MRE_pct']:.0f}%", "")
             card(c[2], "Within ±10 GSM", f"{mx['within_10gsm_pct']:.0f}%", "")
             hi = float(max(sw.gsm.max(), sw.pred.max()) + 15)
-            line = alt.Chart(pd.DataFrame({"x": [0, hi], "y": [0, hi]})).mark_line(color="#999", strokeDash=[5, 4]).encode(x="x", y="y")
+            line = alt.Chart(pd.DataFrame({"x": [0, hi], "y": [0, hi]})).mark_line(color="#999", strokeDash=[5, 4], clip=True).encode(x="x", y="y")
             pts = alt.Chart(sw).mark_circle(size=110, color=MID).encode(
                 x=alt.X("gsm:Q", title="Weighed GSM", scale=alt.Scale(domain=[60, hi])),
                 y=alt.Y("pred:Q", title="Estimated GSM", scale=alt.Scale(domain=[60, hi])),
@@ -646,17 +879,21 @@ if page == NAMES[3]:
         imgs_ = sorted((OUT / "gradcam").glob("gradcam_signed_*.png"))
         if not imgs_:
             todo("python src/gradcam.py --model models/<model>.pt")
-        cols = st.columns(max(1, min(2, len(imgs_))), gap="large")
-        for i, p in enumerate(imgs_):
-            cols[i % len(cols)].image(str(p), caption=describe(p.stem.replace("gradcam_signed_", "")))
+        fin_first = sorted(imgs_, key=lambda q: q.stem != f"gradcam_signed_{FINAL}")
+        for p in fin_first:
+            tag_ = p.stem.replace("gradcam_signed_", "")
+            st.markdown(f"<div class='step' style='padding:12px 14px 6px 14px'><div class='h'>{describe(tag_)}"
+                        f"{' · final model' if tag_ == FINAL else ''}</div></div>", unsafe_allow_html=True)
+            full(st.image, str(p))
+            st.write("")
         st.markdown("<div class='note'>The model judges the texture of the whole frame. With thread-density "
                     "learning, its evidence in heavy fabric follows the yarn bundles more closely. Three examples "
                     "suggest, but do not prove, this.</div>", unsafe_allow_html=True)
 
     else:
         st.markdown("## Is the model reading the frame edges instead of the weave?")
-        st.markdown("Microscope photos are slightly darker at the edges. We hide the border, then an equally large "
-                    "central area, and see which changes the estimate more.")
+        st.markdown("Microscope photos are slightly darker at the edges. We cover the border with a flat colour, "
+                    "then an equally large central area, and see which changes the estimate more.")
         avail = sorted(OUT.glob("shortcut_check_*.csv"))
         pref = OUT / f"shortcut_check_{FINAL}.csv"
         f_sc = pref if pref.exists() else (avail[0] if avail else None)
@@ -665,6 +902,25 @@ if page == NAMES[3]:
             todo(f"python src/shortcut_check.py --model models/gsmnet_{FINAL}.pt")
         else:
             from scipy.stats import spearmanr, wilcoxon
+            if meta is not None:
+                try:
+                    from shortcut_check import masks
+                    from dataset import load_scaled
+                    ex_sid = sc.sort_values("gsm").swatch_id.iloc[len(sc) // 2]
+                    base_im = load_scaled(meta[meta.swatch_id == ex_sid].image.iloc[0])
+                    arr0 = np.asarray(base_im).copy()
+                    bmask, cmask = masks(*arr0.shape[:2])
+                    grey = arr0.reshape(-1, 3).mean(0).astype(np.uint8)
+                    a_b, a_c = arr0.copy(), arr0.copy()
+                    a_b[bmask], a_c[cmask] = grey, grey
+                    photo_cards([(base_im, "Full photo", "What the model normally sees", "Original"),
+                                 (Image.fromarray(a_b), "Border hidden", f"{100 * bmask.mean():.0f}% of the frame covered",
+                                  "Test 1"),
+                                 (Image.fromarray(a_c), "Centre hidden", f"Same area ({100 * cmask.mean():.0f}%) in the middle",
+                                  "Test 2")])
+                    st.write("")
+                except Exception:
+                    pass
             _, p = wilcoxon(sc.shift_border, sc.shift_centre)
             rho, pv = spearmanr(sc.vignette, sc.gsm)
             edge_more = sc.shift_border.mean() > sc.shift_centre.mean()
@@ -700,6 +956,30 @@ if page == NAMES[4]:
             ("Explain", "Heatmap of the evidence")]
     st.markdown("<div class='flow'>" + "<div class='arr'>→</div>".join(
         f"<div class='box'><b>{a}</b>{b}</div>" for a, b in flow) + "</div>", unsafe_allow_html=True)
+    if meta is not None:
+        try:
+            from dataset import load_scaled
+            sid_m = meta.groupby("swatch_id").gsm.first().sort_values().index[len(meta.swatch_id.unique()) // 3]
+            raw = Image.open(first_photo(sid_m)).convert("RGB")
+            sc_im = load_scaled(meta[meta.swatch_id == sid_m].image.iloc[0]).copy()
+            W_, H_ = sc_im.size
+            k = C.CROP
+            boxes = [(0, 0), (W_ - k, 0), (0, H_ - k), (W_ - k, H_ - k), ((W_ - k) // 2, (H_ - k) // 2)]
+            ov = sc_im.copy()
+            d = ImageDraw.Draw(ov)
+            for i, (x, y) in enumerate(boxes):
+                d.rectangle([x + 2, y + 2, x + k - 3, y + k - 3], outline=(255, 255, 255) if i < 4 else (255, 196, 61), width=3)
+            crop = sc_im.crop((boxes[-1][0], boxes[-1][1], boxes[-1][0] + k, boxes[-1][1] + k))
+            aug = ImageEnhance.Brightness(ImageOps.mirror(crop.rotate(90))).enhance(1.15)
+            st.markdown("### From photo to model input")
+            photo_cards([(raw, "1 · Microscope photo", f"{raw.width}×{raw.height} pixels, as captured", "Input"),
+                         (ov, "2 · Fixed scale + 5 crops", f"Resized to {W_}×{H_} so 1 mm is the same size in every photo; "
+                          f"5 crops of {k}×{k} (each also mirrored = 10 views)", "Test time"),
+                         (aug, "3 · Training augmentation", "Random crop, flip, 90° rotation and brightness change",
+                          "Training")])
+            st.write("")
+        except Exception:
+            pass
     args = {}
     mj = OUT / f"metrics_cnn_{FINAL}_gsm.json"
     if FINAL and mj.exists():
@@ -753,18 +1033,28 @@ if page == NAMES[5]:
         card(c[1], "Fabrics", f"{fab.size}", "several photos of each")
         card(c[2], "Weight range", f"{fab.min():.0f}–{fab.max():.0f}", "GSM (g/m²)")
         st.write("")
-        dist = pd.DataFrame({"GSM": fab.values})
-        ch = alt.Chart(dist).mark_bar(color=MID, cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(
+        dist = pd.DataFrame({"GSM": fab.values, "band": [band_name(g) for g in fab.values]})
+        ch = alt.Chart(dist).mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(
             x=alt.X("GSM:Q", bin=alt.Bin(step=20), title="Fabric weight (GSM)"),
-            y=alt.Y("count():Q", title="Number of fabrics"))
-        chart(ch, 320)
+            y=alt.Y("count():Q", title="Number of fabrics", stack=True),
+            color=alt.Color("band:N", scale=alt.Scale(domain=["Light", "Medium", "Heavy"], range=[LIGHT, MID, DARK]),
+                            title=None, legend=alt.Legend(orient="top")),
+            tooltip=["band", alt.Tooltip("count():Q", title="fabrics")])
+        chart(ch, 300)
         st.caption("Most fabrics are light to medium; heavy fabrics are rare, which is why they are the hardest to estimate.")
-        st.markdown("### Example microscope photos")
+        st.markdown("### Example microscope photos, light to heavy")
         sw = meta.groupby("swatch_id").gsm.first().sort_values()
-        picks = [sw.index[0], sw.index[len(sw) // 2], sw.index[-1]]
-        cols = st.columns(3, gap="medium")
-        for col_, s in zip(cols, picks):
-            col_.image(str(C.ROOT / meta[meta.swatch_id == s].image.iloc[0]), caption=f"{sw[s]} GSM ({band_name(sw[s]).lower()})")
+        idx = sorted(set(int(round(i)) for i in np.linspace(0, len(sw) - 1, 8)))
+        photo_cards([(first_photo(sw.index[i]), f"{sw.iloc[i]:.0f} GSM", f"Fabric {sw.index[i]}",
+                      band_name(sw.iloc[i])) for i in idx], cols=4)
+        if fnm is not None:
+            fn_ok = fnm[fnm.image.map(lambda r: img_path(r).exists())]
+            if len(fn_ok):
+                fsw = fn_ok.groupby("swatch_id").agg(gsm=("gsm", "first"), image=("image", "first")).sort_values("gsm")
+                pick = sorted(set(int(round(i)) for i in np.linspace(0, len(fsw) - 1, 4)))
+                st.write("")
+                photo_cards([(img_path(fsw.image.iloc[i]), f"{fsw.gsm.iloc[i]:.0f} GSM", "Public dataset, second microscope",
+                              band_name(fsw.gsm.iloc[i])) for i in pick], cols=4)
         if fnm is not None:
             st.caption("Includes images from the public FabricNET dataset (Seçkin et al., Sustainability, 2023; "
                        "CC BY-NC-SA 4.0). Accuracy is reported on held-out fabrics photographed at the centre.")
@@ -813,7 +1103,7 @@ if page == NAMES[6]:
                 spread = f"{len(preds)} photos, spread ±{np.std(preds):.1f} GSM" if len(preds) > 1 else "1 photo"
                 truth = f"<br>Weighed: <b>{true_gsm} GSM</b>" if true_gsm else ""
                 st.markdown(f"<div class='result'><div class='k' style='color:#5b4a8f;font-size:.8rem;letter-spacing:.08em'>ESTIMATED GSM</div>"
-                            f"<div class='big'>{est:.1f}</div><div style='margin-top:10px;font-size:1rem'>{rng_txt}</div>"
+                            f"<div class='big'>{est:.1f}<small>GSM</small></div><div style='margin-top:10px;font-size:1rem'>{rng_txt}</div>"
                             f"<div style='color:#555;margin-top:6px;font-size:.9rem'>{spread}{truth}</div></div>",
                             unsafe_allow_html=True)
                 if sid is not None:
@@ -847,4 +1137,5 @@ if page == NAMES[6]:
                 for i, (im, p) in enumerate(zip(imgs, preds)):
                     cols[i % len(cols)].image(im, caption=f"{p:.1f} GSM")
 
-st.markdown(f"<div class='foot'>{ORG}</div>", unsafe_allow_html=True)
+st.markdown(f"<div class='foot'><span>{ORG}</span><span></span></div>",
+            unsafe_allow_html=True)
