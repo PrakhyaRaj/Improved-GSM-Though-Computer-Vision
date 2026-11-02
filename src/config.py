@@ -3,6 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW_DIR = ROOT / "data" / "raw" / "gsm"          # juniors' folders: <serial>-<gsm>/*.jpg
+NEW_RAW_DIR = ROOT / "data" / "raw" / "new_data"  # newly collected physical swatches
 META_CSV = ROOT / "data" / "metadata.csv"        # built by prepare_data.py
 OUT_DIR = ROOT / "outputs"
 

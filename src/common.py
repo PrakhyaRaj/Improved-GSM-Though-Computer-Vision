@@ -13,9 +13,10 @@ FN_META = C.ROOT / "data" / "fabricnet_meta.csv"
 
 
 def load_meta(extra_fabricnet=False):
-    """Juniors' frames (with their CV folds). With extra_fabricnet=True, FabricNET rows are appended
+    """Local collected frames (with their CV folds). With extra_fabricnet=True, FabricNET rows are appended
     with fold = -1: they are ALWAYS in training and NEVER in a test fold, so the test set (and the
-    reported score) stays the juniors' 37 swatches - directly comparable to the junior-only runs."""
+    reported score) uses the local swatches from metadata.csv. The collection column distinguishes
+    juniors' images from new_data; source='junior' remains the local-source model category."""
     if not C.META_CSV.exists():
         raise SystemExit("data/metadata.csv missing - run: python src/prepare_data.py")
     df = pd.read_csv(C.META_CSV)

@@ -1,5 +1,6 @@
 """Step 1: build data/metadata.csv from the raw folders.
 
+- combines raw/gsm and raw/new_data, preserving collection provenance and original image paths
 - parses <serial>-<gsm> folder names (swatch id = whole folder name; serials repeat across folders)
 - removes exact duplicate files (MD5) and near-identical frames (perceptual dHash) per swatch
 - assigns cross-validation folds BEFORE any training, two ways:
@@ -48,7 +49,12 @@ def gsm_band(g):
 
 def main():
     rows = []
-    for folder in sorted(C.RAW_DIR.iterdir()):
+    folders = []
+    for raw_dir, collection in [(C.RAW_DIR, "junior"), (C.NEW_RAW_DIR, "new_data")]:
+        if raw_dir.exists():
+            folders.extend((folder, collection) for folder in sorted(raw_dir.iterdir()) if folder.is_dir())
+    seen_swatches = set()
+    for folder, collection in folders:
         if not folder.is_dir():
             continue
         try:
@@ -57,12 +63,19 @@ def main():
         except ValueError:
             print(f"skip folder with unexpected name: {folder.name}")
             continue
+        if folder.name in seen_swatches:
+            raise ValueError(f"Swatch ID appears in both collections: {folder.name}")
+        seen_swatches.add(folder.name)
         for f in sorted(folder.iterdir()):
             if f.suffix.lower() in IMG_EXT:
                 rows.append(dict(image=f.relative_to(C.ROOT).as_posix(), gsm=gsm,
-                                 swatch_id=folder.name, serial=serial))
+                                 swatch_id=folder.name, serial=serial, collection=collection))
     df = pd.DataFrame(rows)
     df["fabric_type"] = ""  # unknown for existing data; fill only for newly collected swatches
+    if C.META_CSV.exists():
+        previous = pd.read_csv(C.META_CSV)
+        types = previous.set_index("image")["fabric_type"].fillna("")
+        df["fabric_type"] = df.image.map(types).fillna("")
     df["md5"] = [md5(C.ROOT / p) for p in df.image]
     df["dhash"] = [dhash(C.ROOT / p) for p in df.image]
 
