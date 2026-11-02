@@ -1,3 +1,0 @@
-model,MAE_grouped,MAE_random,MAE_inflation,within10_grouped_pct,within10_random_pct,R2_grouped,R2_random
-Texture + Random Forest,41.5,16.82,24.68,43.24,45.95,0.0,0.84
-ResNet-18 CNN,33.33,5.12,28.2,56.76,91.89,0.23,0.99
