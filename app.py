@@ -22,6 +22,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageOps
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 import config as C
 from common import COVERED_MAX, metrics
+from live_camera import camera_input
 from predict import interval, load_interval, load_model, predict_image
 from train_cv import device
 
@@ -1106,22 +1107,23 @@ if page == NAMES[6]:
             cscale = getattr(C, "COLLECTION_SCALE", {"junior": C.SCALE})
             img_scale = cscale.get("junior", C.SCALE)
             if src.startswith("Live"):
-                st.caption("Connect the USB microscope, allow camera access, and pick the microscope in the camera "
-                           "selector. Capture 3-5 spots of the SAME fabric; the estimate is their average.")
+                st.caption("Choose the front or back camera, or connect a USB microscope. Start the camera and allow "
+                           "access; connected devices appear in the list after permission is granted. "
+                           "Capture 3-5 spots of the SAME fabric; the estimate is their average.")
                 shots = st.session_state.setdefault("live_shots", [])
-                snap = st.camera_input("Microscope view")
+                snap = camera_input(key="live_microscope_camera", default=None)
                 if snap is not None:
-                    key = (snap.file_id if hasattr(snap, "file_id") else None) or hash(snap.getvalue())
+                    key = snap["id"]
                     if key not in st.session_state.setdefault("live_keys", set()):
                         st.session_state["live_keys"].add(key)
-                        im = Image.open(snap).convert("RGB")
+                        im = Image.open(io.BytesIO(base64.b64decode(snap["data"].split(",", 1)[1]))).convert("RGB")
                         if im.width != 640:            # the model expects the microscope's 640x480 frame scale
                             im = im.resize((640, round(im.height * 640 / im.width)), Image.BILINEAR)
                         shots.append(im)
                 c_a, c_b = st.columns(2)
                 c_a.markdown(f"**{len(shots)} photo(s) captured**")
                 if c_b.button("Start a new fabric"):
-                    st.session_state["live_shots"], st.session_state["live_keys"] = [], set()
+                    st.session_state["live_shots"] = []
                     shots = []
                 imgs = list(shots)
                 w = st.number_input("Weighed GSM, if known (optional)", min_value=0, max_value=1000, value=0, step=1)

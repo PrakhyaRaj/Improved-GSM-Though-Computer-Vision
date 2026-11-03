@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { margin: 0; font: 14px 'Segoe UI', sans-serif; color: #1f1a33; }
+  label { display: block; margin-bottom: 6px; }
+  select, button { font: inherit; border: 1px solid #d8d0e6; border-radius: 8px; padding: 9px; }
+  select { width: 100%; background: #f3eff9; margin-bottom: 10px; }
+  video { display: block; width: 100%; max-height: 330px; background: #17131f; border-radius: 10px; }
+  .actions { display: flex; gap: 8px; margin-top: 10px; }
+  button { cursor: pointer; background: white; }
+  button:disabled { opacity: .5; cursor: default; }
+  #capture { background: #6a4fab; color: white; }
+  #status { line-height: 1.5; margin: 8px 0; }
+</style>
+<label for="camera">Camera</label>
+<select id="camera">
+  <option value="default">Default camera / USB microscope</option>
+  <option value="user">Front camera</option>
+  <option value="environment">Back camera</option>
+</select>
+<video id="preview" autoplay playsinline muted aria-label="Microscope view"></video>
+<div class="actions">
+  <button id="start" type="button">Start camera</button>
+  <button id="capture" type="button" disabled>Take photo</button>
+  <button id="stop" type="button" disabled>Stop camera</button>
+</div>
+<p id="status" role="status">Choose a camera, then allow camera access.</p>
+<script>
+  const camera = document.getElementById('camera');
+  const video = document.getElementById('preview');
+  const start = document.getElementById('start');
+  const capture = document.getElementById('capture');
+  const stop = document.getElementById('stop');
+  const status = document.getElementById('status');
+  let stream = null;
+  let starting = false;
+  let cancelled = false;
+
+  function send(type, data = {}) {
+    window.parent.postMessage({isStreamlitMessage: true, type, ...data}, '*');
+  }
+  function resize() {
+    send('streamlit:setFrameHeight', {height: document.documentElement.scrollHeight});
+  }
+  function message(text) { status.textContent = text; resize(); }
+  function stopStream() {
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    stream = null;
+    video.srcObject = null;
+    capture.disabled = true;
+    stop.disabled = true;
+  }
+  async function listDevices() {
+    const selected = camera.value;
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    camera.querySelectorAll('[data-device]').forEach(option => option.remove());
+    devices.filter(device => device.kind === 'videoinput' && device.deviceId)
+      .forEach((device, index) => {
+        const option = new Option(device.label || `Camera ${index + 1}`, `device:${device.deviceId}`);
+        option.dataset.device = 'true';
+        camera.add(option);
+      });
+    if ([...camera.options].some(option => option.value === selected)) camera.value = selected;
+  }
+  async function startCamera() {
+    if (starting) return;
+    starting = true;
+    cancelled = false;
+    camera.disabled = start.disabled = true;
+    stopStream(); // Release the previous lens before asking for the other one.
+    message('Opening camera…');
+    try {
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        throw new Error('Camera access requires HTTPS or localhost.');
+      }
+      const choice = camera.value;
+      const constraints = {width: {ideal: 640}, height: {ideal: 480}};
+      if (choice.startsWith('device:')) constraints.deviceId = {exact: choice.slice(7)};
+      else if (choice !== 'default') constraints.facingMode = {exact: choice};
+      const opened = await navigator.mediaDevices.getUserMedia({audio: false, video: constraints});
+      if (cancelled) {
+        opened.getTracks().forEach(track => track.stop());
+        return;
+      }
+      stream = opened;
+      video.srcObject = stream;
+      await video.play();
+      capture.disabled = false;
+      stop.disabled = false;
+      message(`Using ${stream.getVideoTracks()[0].label || camera.selectedOptions[0].text}.`);
+      try { await listDevices(); } catch (_) { /* Capture can work without device enumeration. */ }
+    } catch (error) {
+      stopStream();
+      const errors = {
+        NotAllowedError: 'Camera access was denied. Allow it in your browser settings, then try again.',
+        NotFoundError: 'No matching camera found. Connect a camera or choose another option.',
+        OverconstrainedError: 'That camera is unavailable on this device. Choose Default or a camera from the device list.',
+        NotReadableError: 'The camera is busy or unavailable. Close other apps using it, then try again.'
+      };
+      message(errors[error.name] || error.message || 'Unable to open the camera.');
+    } finally {
+      starting = false;
+      camera.disabled = start.disabled = false;
+    }
+  }
+  start.addEventListener('click', startCamera);
+  camera.addEventListener('change', () => { if (stream) startCamera(); });
+  stop.addEventListener('click', () => {
+    cancelled = true;
+    stopStream();
+    message('Camera stopped.');
+  });
+  capture.addEventListener('click', () => {
+    if (!stream || !video.videoWidth || !video.videoHeight) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    send('streamlit:setComponentValue', {dataType: 'json', value: {
+      id: crypto.randomUUID(), data: canvas.toDataURL('image/jpeg', 0.95)
+    }});
+    message('Photo captured. Move to another spot on the same fabric to take another.');
+  });
+  window.addEventListener('pagehide', () => { cancelled = true; stopStream(); });
+  window.addEventListener('message', event => {
+    if (event.source === window.parent && event.data?.type === 'streamlit:render') resize();
+  });
+  new ResizeObserver(resize).observe(document.body);
+  send('streamlit:componentReady', {apiVersion: 1});
+  resize();
+</script>
+</html>
