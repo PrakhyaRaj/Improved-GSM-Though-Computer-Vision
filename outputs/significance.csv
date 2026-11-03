@@ -1,0 +1,3 @@
+A,B,n,MAE_A,MAE_B,MAE_diff,CI95_low,CI95_high,A_better_on,B_better_on,wilcoxon_W,p_value
+cnn_resnet18_log_huber_fn_src_mt_gsm,pred_rf_gsm,64,24.1145,29.641,-5.5266,-11.19,-0.1056,38,26,707.0,0.026
+cnn_resnet18_log_huber_fn_src_mt_gsm,pred_mean_gsm,64,24.1145,54.5582,-30.4438,-39.0126,-21.7886,47,17,290.0,0.0

@@ -1,0 +1,9 @@
+{
+  "source": "cnn_resnet18_log_huber_fn_src_mt_gsm",
+  "alpha": 0.1,
+  "level_pct": 90,
+  "q_log": 0.5360850496180566,
+  "n": 64,
+  "loo_coverage": 0.90625,
+  "method": "split conformal, |log(true/pred)| residuals"
+}

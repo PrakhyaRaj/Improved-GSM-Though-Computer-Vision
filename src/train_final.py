@@ -4,6 +4,7 @@ Use the SAME flags as the CV run you are reporting.
 
 Run:  python src/train_final.py                                   # original setup
       python src/train_final.py --target log --loss huber --fabricnet --source-emb
+      ... --init <old model .pt> --epochs 8   # continue training an earlier model on new data (faster)
 """
 import argparse
 import sys
@@ -20,6 +21,7 @@ from train_cv import add_args, device, finish_args, run_tag, set_seed, train_mod
 def main():
     ap = argparse.ArgumentParser()
     add_args(ap)
+    ap.add_argument("--init", default=None, help="earlier model (.pt, same flags) to continue training from")
     args = finish_args(ap.parse_args())
 
     set_seed(C.SEED)

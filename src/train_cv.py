@@ -98,6 +98,17 @@ def train_model(train_df, args, dev, log_prefix=""):
         known = train_df[AUX_COLS].astype(float).dropna()
         aux_stats = {"mean": known.mean().values.astype(np.float32), "std": known.std().values.astype(np.float32)}
         n_aux = len(AUX_COLS)
+    init = getattr(args, "init", None)
+    ck0 = torch.load(init, map_location="cpu", weights_only=False) if init else None
+    if ck0 is not None:
+        # continue from an earlier model: keep ITS target scaling so its head still means the same thing
+        y_mean, y_std = float(ck0["y_mean"]), float(ck0["y_std"])
+        if ck0.get("aux_stats") is not None:
+            aux_stats = ck0["aux_stats"]
+        if set(ck0.get("fabric_to_idx") or {}) != set(fab):
+            raise SystemExit(f"--init model was trained with different sources {ck0.get('fabric_to_idx')} vs {fab}; "
+                             "use the same flags as that model")
+        fab = ck0["fabric_to_idx"]
     ds = FrameDataset(train_df, y_mean, y_std, train=True, fabric_to_idx=fab, target=args.target,
                       label_col=label_col, aux_stats=aux_stats)
     # every swatch/fabric contributes equally per epoch, regardless of how many frames it has
@@ -108,6 +119,9 @@ def train_model(train_df, args, dev, log_prefix=""):
 
     model = GSMNet(args.backbone, pretrained=not args.no_pretrained, freeze_upto=args.freeze_upto,
                    n_fabrics=(len(fab) + 1) if fab else 0, n_aux=n_aux).to(dev)
+    if ck0 is not None:
+        model.load_state_dict(ck0["state_dict"])
+        print(f"{log_prefix}continuing from {init}", flush=True)
     opt = torch.optim.AdamW(model.param_groups(C.LR_BACKBONE, C.LR_HEAD), weight_decay=C.WEIGHT_DECAY)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs)
     loss_fn = torch.nn.MSELoss() if args.loss == "mse" else torch.nn.HuberLoss(delta=1.0)

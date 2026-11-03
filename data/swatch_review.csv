@@ -1,0 +1,12 @@
+swatch_a,swatch_b,verdict,note
+3-100,4-102,wrong_label,juniors' data: the same photo filed in both folders (one byte-identical)
+36-141,41-156,different_fabric,dark photos fool the hash; weights differ
+36-141,42-147,different_fabric,dark photos fool the hash; weights differ
+36-141,52-226,different_fabric,weights differ by 85
+36-141,53-224,different_fabric,weights differ by 83
+41-156,42-147,different_fabric,dark photos fool the hash; weights differ
+41-156,52-226,different_fabric,weights differ by 70
+41-156,53-224,different_fabric,weights differ by 68
+42-147,52-226,different_fabric,weights differ by 79
+42-147,53-224,different_fabric,weights differ by 77
+52-226,53-224,same_fabric,224 vs 226 photographed 2 min apart - treated as same cloth to be safe

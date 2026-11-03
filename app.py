@@ -54,7 +54,8 @@ html, body, .stApp, .stMarkdown, .stMarkdown p, .stMarkdown li, label, input, bu
         font-weight: 700 !important;}}
 .stMarkdown h3 {{margin-top: 1.2rem !important;}}
 [data-testid="stHeaderActionElements"], .stMarkdown h2 a, .stMarkdown h3 a {{display:none !important;}}
-.block-container {{padding-top: 2rem; padding-bottom: 3rem; max-width: 1180px;}}
+.block-container {{padding-top: 2rem; padding-bottom: 3rem; max-width: 1180px; margin-left: auto !important;
+        margin-right: auto !important; width: 100%;}}
 [data-testid="stToolbar"], [data-testid="stDeployButton"], #MainMenu {{visibility: hidden;}}
 [data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"],
 [data-testid="stExpandSidebarButton"] *, [data-testid="stSidebarCollapsedControl"] *, [data-testid="collapsedControl"] * {{
@@ -383,7 +384,17 @@ def cam_overlay(img_arr, cam):
 EX = exp_table()
 CNN = EX[EX.kind == "cnn"] if EX is not None else None
 FINAL = CNN.iloc[0].tag[4:] if CNN is not None and len(CNN) else None      # lowest held-out MAE (pre-set rule)
-FIN = pd.read_csv(OUT / f"oof_cnn_{FINAL}_gsm.csv") if FINAL else None
+if FINAL:
+    BEST_TAG, BEST_NAME = f"cnn_{FINAL}", describe(FINAL)
+elif EX is not None and len(EX[EX.tag != "pred_mean"]):
+    # CNN cross-validation not run on this dataset yet: show the best validated method instead, by name
+    _b = EX[EX.tag != "pred_mean"].iloc[0]
+    BEST_TAG, BEST_NAME = _b.tag, _b.Method
+else:
+    BEST_TAG, BEST_NAME = None, None
+FIN = pd.read_csv(OUT / f"oof_{BEST_TAG}_gsm.csv") if BEST_TAG else None
+_mj = OUT / f"metrics_cnn_{FINAL}_gsm.json" if FINAL else None
+PROTOCOL = json.loads(_mj.read_text()).get("protocol") if _mj is not None and _mj.exists() else None
 meta = pd.read_csv(C.META_CSV) if C.META_CSV.exists() else None
 if meta is not None:
     meta = meta[meta.keep]
@@ -479,6 +490,9 @@ if page == NAMES[0]:
             f"microscope photo with a typical error of <b>about ±{m['MAE']:.0f} GSM ({m['MRE_pct']:.0f}%)</b>. "
             f"It needs <b>only the photo</b>: no fabric type, no weight category, no cutting.</div>",
             unsafe_allow_html=True)
+        if not FINAL:
+            st.caption(f"Scores shown: {BEST_NAME}, tested on {n} unseen fabrics. The CNN's cross-validation on this "
+                       "dataset is pending; the live estimator uses the CNN.")
 
         if meta is not None:
             st.markdown("## What the system sees")
@@ -607,11 +621,18 @@ if page == NAMES[1]:
     if EX is None:
         todo("python src/baselines.py  and  python src/train_cv.py")
     else:
-        fin = EX[EX.tag == f"cnn_{FINAL}"].iloc[0]
+        fin = EX[EX.tag == BEST_TAG].iloc[0]
         st.markdown("## Final model on unseen fabrics")
-        st.markdown(f"<div class='note'><b>{describe(FINAL)}</b>, chosen by a rule fixed before the experiments: "
+        if not FINAL:
+            st.markdown("<div class='warn'>The CNN's cross-validation has not been run on this dataset yet "
+                        "(<code>python src/train_cv.py ...</code>). The best validated method is shown instead.</div>",
+                        unsafe_allow_html=True)
+            st.write("")
+        st.markdown(f"<div class='note'><b>{BEST_NAME}</b>, chosen by a rule fixed before the experiments: "
                     "the lowest typical error on held-out fabrics. Every number here comes from fabrics the model "
-                    "never saw during training (5-fold cross-validation, fabrics with the same GSM kept together)."
+                    "never saw during training (" + ("original fabrics: 5-fold cross-validation; new fabrics: "
+                    "held out in 5 rounds" if PROTOCOL else "5-fold cross-validation, fabrics with the same GSM kept "
+                    "together") + ")."
                     "</div>", unsafe_allow_html=True)
         st.write("")
         c = st.columns(4, gap="medium")
@@ -632,20 +653,20 @@ if page == NAMES[1]:
         if jo is not None:
             extra.append({"Method": "Earlier approach, told the correct weight band", "tag": "junior_oracle",
                           **row_metrics(jo)})
-            extra.append({"Method": f"{describe(FINAL)}, kept inside the correct weight band", "tag": "ours_band",
+            extra.append({"Method": f"{BEST_NAME}, kept inside the correct weight band", "tag": "ours_band",
                           **row_metrics(with_band(FIN))})
         tab = pd.concat([tab, pd.DataFrame(extra)], ignore_index=True).sort_values("MAE (GSM)")
         html_table(tab,
                    {k: "{:.1f}" for k in ["MAE (GSM)", "MRE %", "Light MAE", "Medium MAE", "Heavy MAE"]}
                    | {"R²": "{:.2f}", "Within ±10 GSM %": "{:.0f}"},
-                   highlight=lambda r: r["tag"] == f"cnn_{FINAL}", hide=("tag",))
+                   highlight=lambda r: r["tag"] == BEST_TAG, hide=("tag",))
         st.caption("Highlighted row = final model (photo only). Rows mentioning the weight band use the correct band "
                    "as extra input, so compare them with each other, not with photo-only methods.")
 
         cl, cr = st.columns(2, gap="large")
         with cl:
             st.markdown("### Error by fabric weight")
-            pick = [t for t in ["pred_rf", "cnn_resnet18", f"cnn_{FINAL}"] if t in set(EX.tag)]
+            pick = list(dict.fromkeys(t for t in ["pred_rf", "cnn_resnet18", BEST_TAG] if t in set(EX.tag)))
             order = [EX.set_index("tag").Method[t] for t in pick]
             bd = EX[EX.tag.isin(pick)].melt(id_vars=["Method"], value_vars=["Light MAE", "Medium MAE", "Heavy MAE"],
                                             var_name="band", value_name="MAE")
@@ -803,7 +824,8 @@ if page == NAMES[3]:
                 "Verdict": ["real difference" if p < 0.05 else ("likely real (interval excludes 0)" if (h < 0 or l > 0)
                             else "could be chance") for p, l, h in zip(sg.p_value, sg.CI95_low, sg.CI95_high)]})
             html_table(t, {"Error A": "{:.1f}", "Error B": "{:.1f}", "Difference": "{:+.1f}", "p-value": "{:.3f}"})
-            st.caption("With 37 test fabrics, small differences rarely reach statistical significance.")
+            st.caption(f"With {len(FIN) if FIN is not None else 'few'} test fabrics, small differences may not reach "
+                       "statistical significance.")
 
     elif sec == "Confidence ranges":
         st.markdown("## A confidence range with every estimate")
@@ -993,10 +1015,14 @@ if page == NAMES[4]:
          "layers fine-tuned; direct (linear) GSM output" + ("; microscope embedding" if args.get("source_emb") else "")
          + ("; second output for thread density" if args.get("multitask") else "") + "."),
         ("Training", f"AdamW, {'Huber' if args.get('loss') == 'huber' else 'MSE'} loss on "
-         f"{'log(GSM)' if args.get('target') == 'log' else 'GSM'}, {args.get('epochs', C.EPOCHS)} epochs; random "
-         "crops, flips, rotations and brightness changes; every fabric weighted equally."),
+         f"{'log(GSM)' if args.get('target') == 'log' else 'GSM'}, "
+         + (f"{C.EPOCHS} epochs on the first 37 fabrics, then {args.get('epochs')} more epochs on all 64; "
+            if PROTOCOL else f"{args.get('epochs', C.EPOCHS)} epochs; ")
+         + "random crops, flips, rotations and brightness changes; every fabric weighted equally."),
         ("Estimate", "10 views per photo averaged over all photos of a fabric; 90% conformal range; signed Grad-CAM."),
-        ("Evaluation", "5-fold cross-validation by fabric; baselines; paired significance tests; leakage study; "
+        ("Evaluation", ("Original 37 fabrics: 5-fold cross-validation by fabric; 27 new fabrics: 5 rounds, each "
+                        "holding one group of new fabrics out of training. " if PROTOCOL else
+                        "5-fold cross-validation by fabric. ") + "Baselines; paired significance tests; leakage study; "
          "different-microscope test; edge-shortcut check."),
     ]
     cols = st.columns(2, gap="large")
@@ -1074,17 +1100,48 @@ if page == NAMES[6]:
             mi = st.selectbox("Model", range(len(ckpts)), index=default,
                               format_func=lambda i: describe(names[i]) + ("  (final)" if names[i] == FINAL else ""))
             ckpt, tag = ckpts[mi], names[mi]
-            src = st.radio("Photos", ["Example fabric from the dataset", "Upload microscope photos"])
+            src = st.radio("Photos", ["Live microscope camera", "Example fabric from the dataset",
+                                      "Upload microscope photos"])
             imgs, true_gsm, sid = [], None, None
-            if src.startswith("Upload"):
+            cscale = getattr(C, "COLLECTION_SCALE", {"junior": C.SCALE})
+            img_scale = cscale.get("junior", C.SCALE)
+            if src.startswith("Live"):
+                st.caption("Connect the USB microscope, allow camera access, and pick the microscope in the camera "
+                           "selector. Capture 3-5 spots of the SAME fabric; the estimate is their average.")
+                shots = st.session_state.setdefault("live_shots", [])
+                snap = st.camera_input("Microscope view")
+                if snap is not None:
+                    key = (snap.file_id if hasattr(snap, "file_id") else None) or hash(snap.getvalue())
+                    if key not in st.session_state.setdefault("live_keys", set()):
+                        st.session_state["live_keys"].add(key)
+                        im = Image.open(snap).convert("RGB")
+                        if im.width != 640:            # the model expects the microscope's 640x480 frame scale
+                            im = im.resize((640, round(im.height * 640 / im.width)), Image.BILINEAR)
+                        shots.append(im)
+                c_a, c_b = st.columns(2)
+                c_a.markdown(f"**{len(shots)} photo(s) captured**")
+                if c_b.button("Start a new fabric"):
+                    st.session_state["live_shots"], st.session_state["live_keys"] = [], set()
+                    shots = []
+                imgs = list(shots)
+                w = st.number_input("Weighed GSM, if known (optional)", min_value=0, max_value=1000, value=0, step=1)
+                true_gsm = int(w) if w else None
+                if len(set(cscale.values())) > 1:
+                    img_scale = cscale.get("new_data", C.SCALE)
+            elif src.startswith("Upload"):
                 files = st.file_uploader("Photos of ONE fabric (jpg/png)", type=["jpg", "jpeg", "png", "bmp"],
                                          accept_multiple_files=True)
                 imgs = [Image.open(f).convert("RGB") for f in files or []]
+                if len(set(cscale.values())) > 1:
+                    setup = st.radio("Microscope setup used", ["New setup (3.5 cm from the cloth)", "Original setup"])
+                    img_scale = cscale.get("new_data", C.SCALE) if setup.startswith("New") else cscale.get("junior", C.SCALE)
             elif meta is not None:
                 sws = meta.groupby("swatch_id").gsm.first().sort_values()
                 sid = st.selectbox("Fabric", list(sws.index), format_func=lambda s: f"{s}  (weighed: {sws[s]} GSM)")
                 true_gsm = int(sws[sid])
                 imgs = [Image.open(C.ROOT / p).convert("RGB") for p in meta[meta.swatch_id == sid].image]
+                if "collection" in meta:
+                    img_scale = cscale.get(meta[meta.swatch_id == sid].collection.iloc[0], C.SCALE)
             show_cam = st.checkbox("Show heatmap for the first photo", value=True)
         with right:
             if not imgs:
@@ -1092,8 +1149,11 @@ if page == NAMES[6]:
                             unsafe_allow_html=True)
             else:
                 model, ck, dev = get_model(str(ckpt))
+                r_ = img_scale / ck["scale"]          # bring this microscope to the model's pixels-per-mm
+                imgs_in = imgs if abs(r_ - 1) < 1e-6 else [
+                    im.resize((round(im.width * r_), round(im.height * r_)), Image.BILINEAR) for im in imgs]
                 with st.spinner("Estimating..."):
-                    preds = [predict_image(model, ck, im, dev) for im in imgs]
+                    preds = [predict_image(model, ck, im, dev) for im in imgs_in]
                 est = float(np.mean(preds))
                 conf = load_interval(ckpt)
                 rng_txt = ""
@@ -1128,14 +1188,14 @@ if page == NAMES[6]:
                     chart(base + marks, 110)
                 if show_cam:
                     from gradcam import cam_for
-                    arr, cam, _ = cam_for(model, ck, imgs[0], dev)
+                    arr, cam, _ = cam_for(model, ck, imgs_in[0], dev)
                     c1, c2 = st.columns(2)
                     c1.image(arr, caption="First photo")
                     c2.image(cam_overlay(arr, cam), caption="Red pushes the estimate up, blue pushes it down")
                 st.caption("Estimate per photo")
-                cols = st.columns(min(5, len(imgs)))
+                cols = st.columns(5)
                 for i, (im, p) in enumerate(zip(imgs, preds)):
                     cols[i % len(cols)].image(im, caption=f"{p:.1f} GSM")
 
-st.markdown(f"<div class='foot'><span>{ORG}</span><span></span></div>",
+st.markdown(f"<div class='foot'><span>{ORG}</span><span>All accuracy figures are measured on fabrics held out from training</span></div>",
             unsafe_allow_html=True)

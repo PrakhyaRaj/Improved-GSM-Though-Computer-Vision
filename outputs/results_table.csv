@@ -1,0 +1,4 @@
+method,MAE,RMSE,MRE_pct,R2,within_10gsm_pct,n,MAE_light,MRE_light_pct,MAE_le250,MRE_le250_pct,R2_le250
+CNN [resnet18_log_huber_fn_src_mt_gsm],24.11,43.83,14.27,0.52,56.25,64,14.89,14.97,16.4,12.16,0.75
+Texture + RF [gsm],29.64,44.93,18.4,0.5,31.25,64,20.14,20.44,23.36,16.96,0.61
+Predict-the-mean [gsm],54.56,64.22,38.81,-0.02,9.38,64,64.18,66.6,48.32,38.35,-0.06

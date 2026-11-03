@@ -1,0 +1,24 @@
+{
+  "MAE": 24.114468636560233,
+  "RMSE": 43.83062444101936,
+  "MRE_pct": 14.270981685366332,
+  "R2": 0.5234788779950293,
+  "within_10gsm_pct": 56.25,
+  "n": 64.0,
+  "args": {
+    "backbone": "resnet18",
+    "freeze_upto": "layer2",
+    "epochs": 8,
+    "repeats": 4,
+    "target": "log",
+    "loss": "huber",
+    "fabricnet": true,
+    "source_emb": true,
+    "multitask": true,
+    "aux_weight": 0.5,
+    "no_pretrained": false,
+    "init": "..\\gsm-improved\\models\\gsmnet_resnet18_log_huber_fn_src_mt.pt",
+    "old_oof": "..\\gsm-improved\\outputs\\oof_cnn_resnet18_log_huber_fn_src_mt_gsm.csv"
+  },
+  "protocol": "junior fabrics: original 5-fold CV; new fabrics: warm-start held-out rounds"
+}
